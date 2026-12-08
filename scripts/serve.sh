@@ -37,7 +37,8 @@ elif [ "$PROFILE" = "noatom" ]; then
 elif [ "$PROFILE" = "atom" ]; then
   echo "PROFILE=atom  model=$MODEL_PATH"
   exec python -m atom.entrypoints.openai_server --model "$MODEL_PATH" --server-port "$PORT" \
-    ${KV_DTYPE:+--kv_cache_dtype "$KV_DTYPE"} --gpu-memory-utilization "${GPU_MEM_UTIL:-0.5}" "$@"
+    --served-model-name "$SERVED_NAME" --no-enable_prefix_caching \
+    ${KV_DTYPE:+--kv_cache_dtype "$KV_DTYPE"} --gpu-memory-utilization "${GPU_MEM_UTIL:-0.9}" "$@"
 elif [ "$PROFILE" != "baseline" ]; then
   echo "Unknown PROFILE=$PROFILE (aiter|baseline|atom_vllm|atom|noatom)" >&2; exit 1
 fi
