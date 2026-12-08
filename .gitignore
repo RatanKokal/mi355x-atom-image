@@ -1,0 +1,5 @@
+# raw kernel traces are large; keep summaries (summary.json, phases.jsonl) in git only
+results/**/*.csv
+results/**/*.csv.gz
+results/**/*.dat
+kernel_src/
