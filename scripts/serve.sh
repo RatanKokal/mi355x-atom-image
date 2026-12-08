@@ -2,6 +2,12 @@
 # Serve gpt-oss-120b on one MI355X (TP=1).
 #   PROFILE=aiter     (default) AMD's published AITER optimizations
 #   PROFILE=baseline  no AITER env vars, minimal flags (for A/B comparison)
+#   PROFILE=atom_vllm vLLM + ATOM plugin. No flag turns the plugin on: it activates via
+#                     entry points when `atom` is installed next to vllm (per ROCm/ATOM docs).
+#                     Look for "Use atom attention backend" in the server log.
+#   PROFILE=atom      standalone ATOM server (python -m atom.entrypoints.openai_server)
+#   PROFILE=noatom    same image, plugin disabled (ATOM_DISABLE_VLLM_PLUGIN=1): vLLM's own ROCm path
+# KV_DTYPE=fp8 adds --kv-cache-dtype fp8 (ATOM's gpt-oss recipe uses fp8 KV; default auto/bf16).
 # Extra arguments are passed straight through to `vllm serve`.
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
@@ -24,9 +30,18 @@ if [ "$PROFILE" = "aiter" ]; then
   # Recipe value; flag names change between vLLM versions. Set COMPILATION_CONFIG="" to skip.
   COMPILATION_CONFIG="${COMPILATION_CONFIG-{\"compile_sizes\":[1,2,4,8,16,24,32,64,128,256,4096,8192],\"cudagraph_mode\":\"FULL\"\}}"
   [ -n "$COMPILATION_CONFIG" ] && ARGS+=(--compilation-config "$COMPILATION_CONFIG")
+elif [ "$PROFILE" = "atom_vllm" ]; then
+  ARGS+=(--no-enable-prefix-caching)
+elif [ "$PROFILE" = "noatom" ]; then
+  export ATOM_DISABLE_VLLM_PLUGIN=1
+elif [ "$PROFILE" = "atom" ]; then
+  echo "PROFILE=atom  model=$MODEL_PATH"
+  exec python -m atom.entrypoints.openai_server --model "$MODEL_PATH" --server-port "$PORT" \
+    ${KV_DTYPE:+--kv_cache_dtype "$KV_DTYPE"} --gpu-memory-utilization "${GPU_MEM_UTIL:-0.5}" "$@"
 elif [ "$PROFILE" != "baseline" ]; then
-  echo "Unknown PROFILE=$PROFILE (use aiter or baseline)" >&2; exit 1
+  echo "Unknown PROFILE=$PROFILE (aiter|baseline|atom_vllm|atom|noatom)" >&2; exit 1
 fi
+[ -n "${KV_DTYPE:-}" ] && ARGS+=(--kv-cache-dtype "$KV_DTYPE")
 
 echo "PROFILE=$PROFILE  model=$MODEL_PATH"
 exec vllm serve "$MODEL_PATH" "${ARGS[@]}" "$@"

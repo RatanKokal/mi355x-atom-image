@@ -3,3 +3,5 @@ results/**/*.csv
 results/**/*.csv.gz
 results/**/*.dat
 kernel_src/
+__pycache__/
+*.pyc
