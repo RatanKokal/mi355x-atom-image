@@ -31,15 +31,25 @@ RUN curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/
 # pandas is used by analyze_trace.py to stream very large kernel traces (no-op if already present)
 RUN python -c "import pandas" 2>/dev/null || python -m pip install --no-cache-dir pandas
 
-# ROCm profiling tools
-# Includes ROCm Compute Profiler and ROCm Systems Profiler.
-# Install only after confirming compatibility with the base image's ROCm version.
+# ROCm profiling tools: use the ones that ship with the base image (/opt/rocm/bin: rocprofv3, rocprof-compute, rocprof-sys-*),
+# which match its ROCm runtime. Do NOT pip-install `rocm[profiler]` (ROCm 10): it adds a second HIP runtime (rocm_sdk /
+# _rocm_sdk_core) that Triton prefers over the one torch loaded from /opt/rocm, so Triton's driver init fails
+# ("TheRock provides ..., but a different HIP runtime ... is already loaded") and no vLLM/ATOM server can start.
+# It also shadows the matching rocprofv3 with a mismatched one.
 ARG INSTALL_ROCM_PROFILERS=0
-
 RUN if [ "$INSTALL_ROCM_PROFILERS" = "1" ]; then \
-        python -m pip install --no-cache-dir \
-            --index-url https://stable.repo.amd.com/rocm/whl-next/ \
-            "rocm[profiler]==10.0.0"; \
+        echo "INSTALL_ROCM_PROFILERS=1 is unsupported on this base image (ROCm runtime mismatch); use the bundled profilers" >&2; exit 1; \
+    fi
+
+# Compatibility alias: the AITER in this image moved unified_attention to aiter.ops.triton.attention.unified_attention,
+# but vLLM 0.31's native (plugin-disabled) AITER attention backend still imports aiter.ops.triton.unified_attention.
+# Without it the `noatom` control cannot start. Re-export only; no vLLM/AITER code is edited. Skipped if the old path exists.
+RUN set -eux; \
+    AITER_DIR=$(python -c "import importlib.util as u; print(list(u.find_spec('aiter').submodule_search_locations)[0])"); \
+    OLD="$AITER_DIR/ops/triton/unified_attention.py"; NEW="$AITER_DIR/ops/triton/attention/unified_attention.py"; \
+    if [ ! -e "$OLD" ] && [ -e "$NEW" ]; then \
+        echo 'from aiter.ops.triton.attention.unified_attention import unified_attention  # compat alias for vLLM 0.31' > "$OLD"; \
+        echo "created compat alias $OLD"; \
     fi
 
 # Validate the ATOM + vLLM environment.
@@ -49,7 +59,11 @@ RUN set -eux; \
     python -c "import vllm; print('vLLM:', vllm.__version__)"; \
     python -c "import atom; print('ATOM:', atom.__file__)"; \
     hf --version; \
+    echo "Checking for a conflicting pip ROCm SDK"; \
+    if python -c "import rocm_sdk" 2>/dev/null; then echo "ERROR: pip rocm_sdk present, conflicts with the base ROCm runtime" >&2; exit 1; fi; \
     echo "Checking ROCm profiling tools"; \
+    command -v rocprofv3 >/dev/null || { echo "ERROR: rocprofv3 missing" >&2; exit 1; }; \
+    case "$(command -v rocprofv3)" in /opt/rocm/*) ;; *) echo "ERROR: rocprofv3 is not the base image's ($(command -v rocprofv3))" >&2; exit 1;; esac; \
     for tool in \
         rocprofv3 \
         rocprof-compute \

@@ -29,10 +29,28 @@ else
   done
 fi
 
-# clean shutdown so rocprofv3 flushes the trace (known risk: it can hang waiting on child processes)
-pkill -INT -f "[v]llm serve|[a]tom.entrypoints"
-for i in $(seq 1 60); do kill -0 $RP 2>/dev/null || break; sleep 5; done
-if kill -0 $RP 2>/dev/null; then stamp "WARNING rocprofv3 did not exit after 300s, forcing"; pkill -TERM -f "[r]ocprofv3"; sleep 20; pkill -KILL -f "[r]ocprofv3|[E]ngineCore|[v]llm serve|[a]tom.entrypoints"; fi
+# Shutdown. rocprofv3 1.x is loaded INTO each process of the server tree (server -> EngineCore -> worker); on SIGINT each
+# process flushes + writes its CSV within about a second ("output generation"), but ATOM's own handler then does not exit
+# (it sleeps inside the profiler's signal handler, and ignores SIGTERM too). So: one SIGINT to every process in the tree,
+# wait for a clean exit, and if processes linger, only KILL them once the trace CSV exists and has stopped growing.
+descendants() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; descendants "$c"; done; }
+PIDS="$RP $(descendants $RP | tr '\n' ' ')"
+stamp "shutdown: signalling process tree: $PIDS"
+for p in $PIDS; do kill -INT "$p" 2>/dev/null; done
+alive() { local p; for p in $PIDS; do kill -0 "$p" 2>/dev/null && return 0; done; return 1; }
+for i in $(seq 1 12); do alive || break; sleep 5; done
+if alive; then
+  # wait until the trace is written and stable (size unchanged for 3 consecutive 10s checks, i.e. conversion finished)
+  last=-1; stable=0
+  for i in $(seq 1 360); do
+    sz=$(find "$D" -name '*kernel_trace.csv' -printf '%s\n' 2>/dev/null | awk '{s+=$1} END{print s+0}')
+    if [ "$sz" -gt 0 ] && [ "$sz" = "$last" ]; then stable=$((stable+1)); else stable=0; fi
+    last=$sz; [ $stable -ge 3 ] && break; alive || break; sleep 10
+  done
+  if [ "$stable" -ge 3 ]; then stamp "trace flushed (${last} bytes) but processes did not exit on SIGINT; killing the tree"
+  else stamp "ERROR: no stable trace CSV after 1h (size=${last}); killing, results will be incomplete"; fi
+  for p in $PIDS; do kill -KILL "$p" 2>/dev/null; done
+fi
 sleep 5
 python3 /opt/scripts/analyze_trace.py "$D" "$PHASE_LOG" "$D/summary.json" >> "$L/analyze_${T}.log" 2>&1; stamp "analyze exit=$?"
 find "$D" -name '*kernel_trace.csv' -exec gzip -f {} \;

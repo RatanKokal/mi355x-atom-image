@@ -44,9 +44,7 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
-          build-args: |
-            INSTALL_ROCM_PROFILERS=1
           tags: |
-            ${{ steps.image.outputs.name }}:vllm0.31.0-atom-20261207-rocm10.0
+            ${{ steps.image.outputs.name }}:vllm0.31.0-atom-20261207-rocm7.2.4
             ${{ steps.image.outputs.name }}:sha-${{ github.sha }}
           provenance: false

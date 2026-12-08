@@ -3,6 +3,8 @@
 # Exit 0 only if the upload is verified. Without credentials it exits 2 (nothing deleted by callers in that case).
 set -uo pipefail
 source "$(dirname "$0")/env.sh"
+# keys are refreshed out-of-band into $HOME/.aws_env (mode 600); re-read on every upload so long runs outlive one key
+[ -f "$HOME/.aws_env" ] && { set -a; . "$HOME/.aws_env"; set +a; }
 SRC="$1"; REL="$2"; DEST="$S3_DEST/$REL"
 [ -d "$SRC" ] || { echo "s3_push: $SRC missing"; exit 1; }
 if [ -z "${AWS_ACCESS_KEY_ID:-}" ]; then echo "s3_push: no AWS credentials in env, upload skipped for $SRC"; exit 2; fi
