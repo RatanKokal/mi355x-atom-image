@@ -1,8 +1,9 @@
 """Usage: kernel_breakdown.py <run_dir> -> prints (and writes <run_dir>/kernel_breakdown.md) category shares and top kernels
-per config/phase/concurrency from profiles/<cfg>_8k1k/summary.json (top-15 kernels per phase; remainder shown as 'unlisted')."""
+per config/phase/concurrency from profiles/<arm>_isolated/summary.json (top-15 kernels per phase; remainder shown as 'unlisted')."""
 import json, re, sys
-run=sys.argv[1]; CFGS=("baseline","aiter"); CONCS=(1,4,8,16,32,64,128,256)
-S={c:json.load(open(f"{run}/profiles/{c}_8k1k/summary.json")) for c in CFGS}
+import os
+run=sys.argv[1]; CFGS=tuple(os.environ.get("ARMS","noatom atom_vllm atom").split()); CONCS=(1,4,8,16,32,64,128,256)
+S={c:json.load(open(f"{run}/profiles/{c}_isolated/summary.json")) for c in CFGS}
 def cat(n):
     if re.search(r"mxfp4|moe|Moe|gemm2_a4w4|MoeFlatmm", n) and "sorting" not in n.lower() and "indexFunc" not in n: return "MoE GEMMs"
     if "attention" in n.lower(): return "Attention"

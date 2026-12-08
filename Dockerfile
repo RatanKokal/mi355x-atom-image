@@ -17,10 +17,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tmux \
     pciutils \
     python3-venv \
+    unzip \
     && rm -rf /var/lib/apt/lists/*
 
 # Hugging Face CLI
 RUN python -m pip install --no-cache-dir huggingface_hub
+
+# AWS CLI v2 (results upload; credentials are passed as env vars at run time, never baked in)
+RUN curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscliv2.zip \
+    && unzip -q /tmp/awscliv2.zip -d /tmp && /tmp/aws/install \
+    && rm -rf /tmp/aws /tmp/awscliv2.zip && aws --version
+
+# pandas is used by analyze_trace.py to stream very large kernel traces (no-op if already present)
+RUN python -c "import pandas" 2>/dev/null || python -m pip install --no-cache-dir pandas
 
 # ROCm profiling tools
 # Includes ROCm Compute Profiler and ROCm Systems Profiler.
